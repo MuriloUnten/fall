@@ -1,10 +1,15 @@
 #include <stdio.h>
+#include <string.h>
+#include <math.h>
 
 #define CLAY_IMPLEMENTATION
 #include "./clay.h"
 #include "./clay_renderer_raylib.h"
 #include "./raylib/include/raylib.h"
 #include "./tinyfiledialogs/tinyfiledialogs.h"
+
+#define MIN(x, y) x < y ? x : y
+#define MAX(x, y) x > y ? x : y
 
 #define INITIAL_SCREEN_WIDTH  1600
 #define INITIAL_SCREEN_HEIGHT 900
@@ -22,7 +27,199 @@ const uint32_t FONT_ID_BODY_16 = 1;
 #define COLOR_BASIC_BUTTON         (Clay_Color) {  70,  70,  70, 255 }
 #define COLOR_BASIC_BUTTON_HOVERED (Clay_Color) { 100, 100, 100, 255 }
 
+Image image_gradient_magnitude(Image img) {
+    Color *pixels = LoadImageColors(img);
+    Vector4 *fp_pixels = (Vector4 *) RL_CALLOC(img.height*img.width, sizeof(Vector4));
+    for (int i = 0; i < (img.height*img.width); i++) {
+        fp_pixels[i].x = pixels[i].r / 255.0f;
+        fp_pixels[i].y = pixels[i].g / 255.0f;
+        fp_pixels[i].z = pixels[i].b / 255.0f;
+        fp_pixels[i].w = pixels[i].a / 255.0f;
+    }
+
+    float   *magnitude  = (float   *) malloc(img.width*img.height * sizeof(float));
+    Vector3 *gx         = (Vector3 *) malloc(img.height*img.width * sizeof(Vector3));
+    Vector3 *gy         = (Vector3 *) malloc(img.height*img.width * sizeof(Vector3));
+    Vector3 *tmp_buffer = (Vector3 *) malloc(img.height*img.width * sizeof(Vector3));
+
+    // gx
+    for (int y = 0; y < img.height; ++y) {
+        for (int x = 0; x < img.width; ++x) {
+            int self_idx  = y*img.width + x;
+            int left_idx  = (x > 0)           ? self_idx - 1 : self_idx;
+            int right_idx = (x < img.width-1) ? self_idx + 1 : self_idx;
+
+            float r       = fp_pixels[self_idx].x;
+            float r_left  = fp_pixels[left_idx].x;
+            float r_right = fp_pixels[right_idx].x;
+
+            float g       = fp_pixels[self_idx].y;
+            float g_left  = fp_pixels[left_idx].y;
+            float g_right = fp_pixels[right_idx].y;
+
+            float b       = fp_pixels[self_idx].z;
+            float b_left  = fp_pixels[left_idx].z;
+            float b_right = fp_pixels[right_idx].z;
+
+            tmp_buffer[self_idx].x = r_left - r_right;
+            tmp_buffer[self_idx].y = g_left - g_right;
+            tmp_buffer[self_idx].z = b_left - b_right;
+        }
+    }
+    for (int y = 0; y < img.height; ++y) {
+        for (int x = 0; x < img.width; ++x) {
+            int self_idx  = y*img.width + x;
+            int up_idx  =  (y > 0)            ? self_idx - 1*img.width : self_idx;
+            int down_idx = (y < img.height-1) ? self_idx + 1*img.width : self_idx;
+
+            float r      = tmp_buffer[self_idx].x;
+            float r_up   = tmp_buffer[up_idx].x;
+            float r_down = tmp_buffer[down_idx].x;
+
+            float g      = tmp_buffer[self_idx].y;
+            float g_up   = tmp_buffer[up_idx].y;
+            float g_down = tmp_buffer[down_idx].y;
+
+            float b      = tmp_buffer[self_idx].z;
+            float b_up   = tmp_buffer[up_idx].z;
+            float b_down = tmp_buffer[down_idx].z;
+
+            gx[self_idx].x = r_up + 2*r + r_down;
+            gx[self_idx].y = g_up + 2*g + g_down;
+            gx[self_idx].z = b_up + 2*b + b_down;
+        }
+    }
+
+    // gy
+    for (int y = 0; y < img.height; ++y) {
+        for (int x = 0; x < img.width; ++x) {
+            int self_idx  = y*img.width + x;
+            int left_idx  = (x > 0)           ? self_idx - 1 : self_idx;
+            int right_idx = (x < img.width-1) ? self_idx + 1 : self_idx;
+
+            float r       = fp_pixels[self_idx].x;
+            float r_left  = fp_pixels[left_idx].x;
+            float r_right = fp_pixels[right_idx].x;
+
+            float g       = fp_pixels[self_idx].y;
+            float g_left  = fp_pixels[left_idx].y;
+            float g_right = fp_pixels[right_idx].y;
+
+            float b       = fp_pixels[self_idx].z;
+            float b_left  = fp_pixels[left_idx].z;
+            float b_right = fp_pixels[right_idx].z;
+
+            tmp_buffer[self_idx].x = r_left + 2*r + r_right;
+            tmp_buffer[self_idx].y = g_left + 2*g + g_right;
+            tmp_buffer[self_idx].z = b_left + 2*b + b_right;
+        }
+    }
+    for (int y = 0; y < img.height; ++y) {
+        for (int x = 0; x < img.width; ++x) {
+            int self_idx  = y*img.width + x;
+            int up_idx  =  (y > 0)            ? self_idx - 1*img.width : self_idx;
+            int down_idx = (y < img.height-1) ? self_idx + 1*img.width : self_idx;
+
+            float r      = tmp_buffer[self_idx].x;
+            float r_up   = tmp_buffer[up_idx].x;
+            float r_down = tmp_buffer[down_idx].x;
+
+            float g      = tmp_buffer[self_idx].y;
+            float g_up   = tmp_buffer[up_idx].y;
+            float g_down = tmp_buffer[down_idx].y;
+
+            float b      = tmp_buffer[self_idx].z;
+            float b_up   = tmp_buffer[up_idx].z;
+            float b_down = tmp_buffer[down_idx].z;
+
+            gy[self_idx].x = r_up - r_down;
+            gy[self_idx].y = g_up - g_down;
+            gy[self_idx].z = b_up - b_down;
+        }
+    }
+
+    for (int y = 0; y < img.height; ++y) {
+        for (int x = 0; x < img.width; ++x) {
+            int idx = y*img.width + x;
+            Vector3 x_grads = gx[idx];
+            Vector3 y_grads = gy[idx];
+            magnitude[idx] = sqrt(
+                x_grads.x*x_grads.x + x_grads.y*x_grads.y + x_grads.z*x_grads.z +
+                y_grads.x*y_grads.x + y_grads.y*y_grads.y + y_grads.z*y_grads.z
+            );
+        }
+    }
+
+
+    unsigned char* output_pixels = malloc(img.width * img.height);
+    float min_f = 10000.0f;
+    unsigned char min_b = 255;
+    float max_f = 0.0f;
+    unsigned char max_b = 0;
+
+    for (int i = 0; i < img.width * img.height; i++) {
+        min_f = fmin(min_f, magnitude[i]);
+        max_f = fmax(max_f, magnitude[i]);
+        min_b = MIN(min_b, (unsigned char)(magnitude[i] * 255.0f));
+        max_b = MAX(max_b, (unsigned char)(magnitude[i] * 255.0f));
+    }
+    printf("min_f = %f | max_f = %f\n", min_f, max_f);
+    printf("min_b = %d | max_b = %d\n", min_b, max_b);
+
+    if (max_f > 0.0f) {
+        float inv_max = 255.0f / max_f;
+
+        for (int i = 0; i < img.width * img.height; i++) {
+            output_pixels[i] = (unsigned char)(magnitude[i] * inv_max);
+        }
+    } else {
+        memset(output_pixels, 0, img.width * img.height);
+    }
+
+    // TODO check the proper way of passing Image.data
+    // Image output = {
+    //     .data = output_pixels,
+    //     .width = img.width,
+    //     .height = img.height,
+    //     .format = PIXELFORMAT_UNCOMPRESSED_GRAYSCALE
+    // };
+    Color *rgba_pixels = malloc(img.width * img.height * sizeof(Color));
+    for (int i = 0; i < img.width * img.height; i++) {
+        unsigned char v = output_pixels[i];
+
+        rgba_pixels[i] = (Color) {
+            .r = v,
+            .g = v,
+            .b = v,
+            .a = 255
+        };
+    }
+    Image output = {
+        .data = rgba_pixels,
+        .width = img.width,
+        .height = img.height,
+        .mipmaps = 1,
+        .format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8
+    };
+
+    free(output_pixels);
+    free(tmp_buffer);
+    free(gx);
+    free(gy);
+    free(magnitude);
+    RL_FREE(fp_pixels);
+    UnloadImageColors(pixels);
+
+    return output;
+}
+
+Image seam_carve_vertical(Image img) {
+    // TODO implement
+    return img;
+}
+
 Image img = {0};
+Image magnitudes = {0};
 Texture2D img_texture = {0};
 
 void HandleClayErrors(Clay_ErrorData errorData) {
@@ -37,12 +234,21 @@ void handle_blur_button(Clay_ElementId elementId, Clay_PointerData pointerData, 
 
     ImageBlurGaussian(&img, 4);
     UnloadTexture(img_texture);
-    img_texture = LoadTextureFromImage(img);
+    img_texture = LoadTextureFromImage(magnitudes);
+}
+
+void handle_magnitudes_button(Clay_ElementId elementId, Clay_PointerData pointerData, void *userData) {
+    if (pointerData.state != CLAY_POINTER_DATA_PRESSED_THIS_FRAME) return;
+    if (img.data == NULL) return;
+
+    magnitudes = image_gradient_magnitude(img);
+    UnloadTexture(img_texture);
+    img_texture = LoadTextureFromImage(magnitudes);
 }
 
 void handle_open_image_button(Clay_ElementId elementId, Clay_PointerData pointerData, void *userData) {
     if (pointerData.state != CLAY_POINTER_DATA_PRESSED_THIS_FRAME) return;
-	char const *acceptable_image_file_extensions[1] = {"*.bmp"};
+	char const *acceptable_image_file_extensions[4] = {"*.jpg", "*.jpeg", "*.png", "*.bmp"};
     char *filepath = tinyfd_openFileDialog("Choose image", "./", 1, acceptable_image_file_extensions, NULL, 0);
     if (filepath == NULL) {
         return;
@@ -116,6 +322,7 @@ int main(void) {
                 basic_button(CLAY_ID("OpenImageButton"), CLAY_STRING("Open Image"), handle_open_image_button);
                 if (img.data != NULL) {
                     basic_button(CLAY_ID("BlurButton"), CLAY_STRING("Blur Image"), handle_blur_button);
+                    basic_button(CLAY_ID("MagnitudesButton"), CLAY_STRING("View Magnitudes"), handle_magnitudes_button);
                 }
             }
             CLAY(CLAY_ID("ImageSlot"), {
