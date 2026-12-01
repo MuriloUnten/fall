@@ -10,6 +10,8 @@
 
 #define MIN(x, y) x < y ? x : y
 #define MAX(x, y) x > y ? x : y
+#define LIKELY(x)   __builtin_expect(!!(x), 1)
+#define UNLIKELY(x) __builtin_expect(!!(x), 0)
 
 #define INITIAL_SCREEN_WIDTH  1600
 #define INITIAL_SCREEN_HEIGHT 900
@@ -152,19 +154,10 @@ Image image_gradient_magnitude(Image img) {
 
 
     unsigned char* output_pixels = malloc(img.width * img.height);
-    float min_f = 10000.0f;
-    unsigned char min_b = 255;
     float max_f = 0.0f;
-    unsigned char max_b = 0;
-
     for (int i = 0; i < img.width * img.height; i++) {
-        min_f = fmin(min_f, magnitude[i]);
         max_f = fmax(max_f, magnitude[i]);
-        min_b = MIN(min_b, (unsigned char)(magnitude[i] * 255.0f));
-        max_b = MAX(max_b, (unsigned char)(magnitude[i] * 255.0f));
     }
-    printf("min_f = %f | max_f = %f\n", min_f, max_f);
-    printf("min_b = %d | max_b = %d\n", min_b, max_b);
 
     if (max_f > 0.0f) {
         float inv_max = 255.0f / max_f;
@@ -213,8 +206,85 @@ Image image_gradient_magnitude(Image img) {
     return output;
 }
 
+// TODO this is fucked, i think there is some kind of integer overflow somewhere
+Image build_energy_map_vertical(Image magnitudes) {
+    Image mags_gs = ImageCopy(magnitudes);
+    ImageColorGrayscale(&mags_gs);
+
+    float *energy_map = (float *) malloc(magnitudes.width*magnitudes.height * sizeof(float));
+
+    unsigned char *mags = (unsigned char *) mags_gs.data;
+    // populate first row
+    for (int x = 0; x < magnitudes.width; ++x) {
+        energy_map[x] = (float) mags[x];
+    }
+
+    for (int y = 1; y < magnitudes.height; ++y) {
+        // first element of row
+        energy_map[y*magnitudes.width]         = (float) mags[y*magnitudes.width] + MIN((float) energy_map[(y - 1)*magnitudes.width], (float) energy_map[(y - 1)*magnitudes.width + 1]);
+        // last element of row
+        energy_map[(y+1)*magnitudes.width - 1] = (float) mags[y*magnitudes.width] + MIN((float) energy_map[(y - 1)*magnitudes.width - 1], (float) energy_map[(y - 1)*magnitudes.width]);
+        for (int x = 0; x < magnitudes.width; ++x) {
+            int self_idx = y*magnitudes.width + x;
+            unsigned char top_left  = (float) energy_map[self_idx - magnitudes.width - 1];
+            unsigned char top       = (float) energy_map[self_idx - magnitudes.width];
+            unsigned char top_right = (float) energy_map[self_idx - magnitudes.width + 1];
+
+            unsigned char min = MIN(top_left, top);
+            min = MIN(min, top_right);
+            
+            energy_map[self_idx] = mags[self_idx] + min;
+        }
+    }
+
+    unsigned char* output_pixels = malloc(magnitudes.width * magnitudes.height);
+    float max_f = 0.0f;
+    for (int i = 0; i < magnitudes.width * magnitudes.height; i++) {
+        max_f = fmax(max_f, energy_map[i]);
+    }
+
+    if (max_f > 0.0f) {
+        float inv_max = 255.0f / max_f;
+
+        for (int i = 0; i < magnitudes.width * magnitudes.height; i++) {
+            output_pixels[i] = (unsigned char)(energy_map[i] * inv_max);
+        }
+    } else {
+        memset(output_pixels, 0, magnitudes.width * magnitudes.height);
+    }
+
+    // TODO check the proper way of passing Image.data
+    // Image output = {
+    //     .data = output_pixels,
+    //     .width = img.width,
+    //     .height = img.height,
+    //     .format = PIXELFORMAT_UNCOMPRESSED_GRAYSCALE
+    // };
+    Color *rgba_pixels = malloc(magnitudes.width * magnitudes.height * sizeof(Color));
+    for (int i = 0; i < magnitudes.width * magnitudes.height; i++) {
+        unsigned char v = output_pixels[i];
+
+        rgba_pixels[i] = (Color) {
+            .r = v,
+            .g = v,
+            .b = v,
+            .a = 255
+        };
+    }
+    Image output = {
+        .data = rgba_pixels,
+        .width = magnitudes.width,
+        .height = magnitudes.height,
+        .mipmaps = 1,
+        .format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8
+    };
+
+    return output;
+}
+
 Image seam_carve_vertical(Image img) {
-    // TODO implement
+    Image magnitudes = image_gradient_magnitude(img);
+
     return img;
 }
 
@@ -242,8 +312,10 @@ void handle_magnitudes_button(Clay_ElementId elementId, Clay_PointerData pointer
     if (img.data == NULL) return;
 
     magnitudes = image_gradient_magnitude(img);
+    Image energy_map = build_energy_map_vertical(magnitudes);
+
     UnloadTexture(img_texture);
-    img_texture = LoadTextureFromImage(magnitudes);
+    img_texture = LoadTextureFromImage(energy_map);
 }
 
 void handle_open_image_button(Clay_ElementId elementId, Clay_PointerData pointerData, void *userData) {
