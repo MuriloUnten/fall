@@ -206,7 +206,6 @@ Image image_gradient_magnitude(Image img) {
     return output;
 }
 
-// TODO this is fucked, i think there is some kind of integer overflow somewhere
 Image build_energy_map_vertical(Image magnitudes) {
     Image mags_gs = ImageCopy(magnitudes);
     ImageColorGrayscale(&mags_gs);
@@ -226,11 +225,11 @@ Image build_energy_map_vertical(Image magnitudes) {
         energy_map[(y+1)*magnitudes.width - 1] = (float) mags[y*magnitudes.width] + MIN((float) energy_map[(y - 1)*magnitudes.width - 1], (float) energy_map[(y - 1)*magnitudes.width]);
         for (int x = 0; x < magnitudes.width; ++x) {
             int self_idx = y*magnitudes.width + x;
-            unsigned char top_left  = (float) energy_map[self_idx - magnitudes.width - 1];
-            unsigned char top       = (float) energy_map[self_idx - magnitudes.width];
-            unsigned char top_right = (float) energy_map[self_idx - magnitudes.width + 1];
+            float top_left  = (float) energy_map[self_idx - magnitudes.width - 1];
+            float top       = (float) energy_map[self_idx - magnitudes.width];
+            float top_right = (float) energy_map[self_idx - magnitudes.width + 1];
 
-            unsigned char min = MIN(top_left, top);
+            float min = MIN(top_left, top);
             min = MIN(min, top_right);
             
             energy_map[self_idx] = mags[self_idx] + min;
