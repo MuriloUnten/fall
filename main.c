@@ -312,6 +312,15 @@ void handle_magnitudes_button(Clay_ElementId elementId, Clay_PointerData pointer
     if (img.data == NULL) return;
 
     magnitudes = image_gradient_magnitude(img);
+    UnloadTexture(img_texture);
+    img_texture = LoadTextureFromImage(magnitudes);
+}
+
+void handle_energy_map_button(Clay_ElementId elementId, Clay_PointerData pointerData, void *userData) {
+    if (pointerData.state != CLAY_POINTER_DATA_PRESSED_THIS_FRAME) return;
+    if (img.data == NULL) return;
+
+    magnitudes = image_gradient_magnitude(img);
     Image energy_map = build_energy_map_vertical(magnitudes);
 
     UnloadTexture(img_texture);
@@ -395,6 +404,7 @@ int main(void) {
                 if (img.data != NULL) {
                     basic_button(CLAY_ID("BlurButton"), CLAY_STRING("Blur Image"), handle_blur_button);
                     basic_button(CLAY_ID("MagnitudesButton"), CLAY_STRING("View Magnitudes"), handle_magnitudes_button);
+                    basic_button(CLAY_ID("EnergyMapButton"), CLAY_STRING("View Energy Map"), handle_energy_map_button);
                 }
             }
             CLAY(CLAY_ID("ImageSlot"), {
