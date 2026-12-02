@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
+#include <assert.h>
 
 #define CLAY_IMPLEMENTATION
 #include "./clay.h"
@@ -28,6 +29,30 @@ const uint32_t FONT_ID_BODY_16 = 1;
 #define COLOR_BG2                  (Clay_Color) {  62,  57,  56, 255 }
 #define COLOR_BASIC_BUTTON         (Clay_Color) {  70,  70,  70, 255 }
 #define COLOR_BASIC_BUTTON_HOVERED (Clay_Color) { 100, 100, 100, 255 }
+
+/**
+ * This assumes output.data is already allocated,
+ * and that float is the same number of elements of output.data
+ */
+void grayscale_normalize_float_to_byte(float *floats, Image output) {
+    assert(output.format == PIXELFORMAT_UNCOMPRESSED_GRAYSCALE);
+
+    unsigned char *output_pixels = (unsigned char*) output.data;
+    float max_f = 0.0f;
+    for (int i = 0; i < output.width * output.height; i++) {
+        max_f = fmax(max_f, floats[i]);
+    }
+
+    if (max_f > 0.0f) {
+        float inv_max = 255.0f / max_f;
+
+        for (int i = 0; i < output.width * output.height; i++) {
+            output_pixels[i] = (unsigned char)(floats[i] * inv_max);
+        }
+    } else {
+        memset(output_pixels, 0, output.width * output.height);
+    }
+}
 
 Image image_gradient_magnitude(Image img) {
     Color *pixels = LoadImageColors(img);
@@ -152,77 +177,44 @@ Image image_gradient_magnitude(Image img) {
         }
     }
 
-
     unsigned char* output_pixels = malloc(img.width * img.height);
-    float max_f = 0.0f;
-    for (int i = 0; i < img.width * img.height; i++) {
-        max_f = fmax(max_f, magnitude[i]);
-    }
-
-    if (max_f > 0.0f) {
-        float inv_max = 255.0f / max_f;
-
-        for (int i = 0; i < img.width * img.height; i++) {
-            output_pixels[i] = (unsigned char)(magnitude[i] * inv_max);
-        }
-    } else {
-        memset(output_pixels, 0, img.width * img.height);
-    }
-
-    // TODO check the proper way of passing Image.data
-    // Image output = {
-    //     .data = output_pixels,
-    //     .width = img.width,
-    //     .height = img.height,
-    //     .format = PIXELFORMAT_UNCOMPRESSED_GRAYSCALE
-    // };
-    Color *rgba_pixels = malloc(img.width * img.height * sizeof(Color));
-    for (int i = 0; i < img.width * img.height; i++) {
-        unsigned char v = output_pixels[i];
-
-        rgba_pixels[i] = (Color) {
-            .r = v,
-            .g = v,
-            .b = v,
-            .a = 255
-        };
-    }
     Image output = {
-        .data = rgba_pixels,
+        .data = output_pixels,
         .width = img.width,
         .height = img.height,
+        .format = PIXELFORMAT_UNCOMPRESSED_GRAYSCALE,
         .mipmaps = 1,
-        .format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8
     };
+    grayscale_normalize_float_to_byte(magnitude, output);
 
-    free(output_pixels);
     free(tmp_buffer);
     free(gx);
     free(gy);
     free(magnitude);
     RL_FREE(fp_pixels);
     UnloadImageColors(pixels);
-
     return output;
 }
 
 Image build_energy_map_vertical(Image magnitudes) {
-    Image mags_gs = ImageCopy(magnitudes);
-    ImageColorGrayscale(&mags_gs);
+    assert(magnitudes.format == PIXELFORMAT_UNCOMPRESSED_GRAYSCALE);
 
     float *energy_map = (float *) malloc(magnitudes.width*magnitudes.height * sizeof(float));
+    unsigned char *mags = (unsigned char *) magnitudes.data;
 
-    unsigned char *mags = (unsigned char *) mags_gs.data;
-    // populate first row
-    for (int x = 0; x < magnitudes.width; ++x) {
-        energy_map[x] = (float) mags[x];
+    // every pixel is at least itself in energy
+    for (int i = 0; i < magnitudes.width*magnitudes.height; ++i) {
+        energy_map[i] = (float) mags[i];
     }
 
     for (int y = 1; y < magnitudes.height; ++y) {
         // first element of row
-        energy_map[y*magnitudes.width]         = (float) mags[y*magnitudes.width] + MIN((float) energy_map[(y - 1)*magnitudes.width], (float) energy_map[(y - 1)*magnitudes.width + 1]);
+        energy_map[y*magnitudes.width] +=
+            (float) MIN((float) energy_map[(y - 1)*magnitudes.width], (float) energy_map[(y - 1)*magnitudes.width + 1]);
         // last element of row
-        energy_map[(y+1)*magnitudes.width - 1] = (float) mags[y*magnitudes.width] + MIN((float) energy_map[(y - 1)*magnitudes.width - 1], (float) energy_map[(y - 1)*magnitudes.width]);
+        energy_map[(y+1)*magnitudes.width - 1] +=
+            (float) MIN((float) energy_map[(y - 1)*magnitudes.width - 1], (float) energy_map[(y - 1)*magnitudes.width]);
+
         for (int x = 0; x < magnitudes.width; ++x) {
             int self_idx = y*magnitudes.width + x;
             float top_left  = (float) energy_map[self_idx - magnitudes.width - 1];
@@ -232,52 +224,21 @@ Image build_energy_map_vertical(Image magnitudes) {
             float min = MIN(top_left, top);
             min = MIN(min, top_right);
             
-            energy_map[self_idx] = mags[self_idx] + min;
+            energy_map[self_idx] += min;
         }
     }
 
     unsigned char* output_pixels = malloc(magnitudes.width * magnitudes.height);
-    float max_f = 0.0f;
-    for (int i = 0; i < magnitudes.width * magnitudes.height; i++) {
-        max_f = fmax(max_f, energy_map[i]);
-    }
-
-    if (max_f > 0.0f) {
-        float inv_max = 255.0f / max_f;
-
-        for (int i = 0; i < magnitudes.width * magnitudes.height; i++) {
-            output_pixels[i] = (unsigned char)(energy_map[i] * inv_max);
-        }
-    } else {
-        memset(output_pixels, 0, magnitudes.width * magnitudes.height);
-    }
-
-    // TODO check the proper way of passing Image.data
-    // Image output = {
-    //     .data = output_pixels,
-    //     .width = img.width,
-    //     .height = img.height,
-    //     .format = PIXELFORMAT_UNCOMPRESSED_GRAYSCALE
-    // };
-    Color *rgba_pixels = malloc(magnitudes.width * magnitudes.height * sizeof(Color));
-    for (int i = 0; i < magnitudes.width * magnitudes.height; i++) {
-        unsigned char v = output_pixels[i];
-
-        rgba_pixels[i] = (Color) {
-            .r = v,
-            .g = v,
-            .b = v,
-            .a = 255
-        };
-    }
     Image output = {
-        .data = rgba_pixels,
+        .data = output_pixels,
         .width = magnitudes.width,
         .height = magnitudes.height,
+        .format = PIXELFORMAT_UNCOMPRESSED_GRAYSCALE,
         .mipmaps = 1,
-        .format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8
     };
+    grayscale_normalize_float_to_byte(energy_map, output);
 
+    free(energy_map);
     return output;
 }
 
@@ -329,6 +290,8 @@ void handle_energy_map_button(Clay_ElementId elementId, Clay_PointerData pointer
 void handle_open_image_button(Clay_ElementId elementId, Clay_PointerData pointerData, void *userData) {
     if (pointerData.state != CLAY_POINTER_DATA_PRESSED_THIS_FRAME) return;
 	char const *acceptable_image_file_extensions[4] = {"*.jpg", "*.jpeg", "*.png", "*.bmp"};
+    // TODO check out if there is a way for the file extension filter actually work properly,
+    // or if maybe the problem is with my picker
     char *filepath = tinyfd_openFileDialog("Choose image", "./", 1, acceptable_image_file_extensions, NULL, 0);
     if (filepath == NULL) {
         return;
