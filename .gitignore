@@ -1,3 +1,4 @@
 main
 clay_renderer_raylib.o
 main.o
+*.rdi

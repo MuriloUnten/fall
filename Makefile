@@ -1,23 +1,15 @@
-# build:
-# 	gcc -I./raylib/include -L./raylib/lib -Wl,-rpath,'$$ORIGIN/raylib/lib' -o main main.c clay_renderer_raylib.c -lraylib -lm
-#
-# run:
-# 	./main
-#
-# all: build run
-
 CC = gcc
 
 TARGET = main
 
-CFLAGS = -Wall -Wextra -I./raylib/include
+CFLAGS = -Wall -Wextra -O2 -I./raylib/include
 LDFLAGS = -L./raylib/lib -Wl,-rpath,'$$ORIGIN/raylib/lib'
 LDLIBS = -lraylib -lm
 
 SOURCES = main.c clay_renderer_raylib.c tinyfiledialogs/tinyfiledialogs.c pdi/pdi.c
 OBJECTS = $(SOURCES:.c=.o)
 
-.PHONY: all clean
+.PHONY: all clean debug
 
 all: $(TARGET)
 
@@ -26,6 +18,9 @@ $(TARGET): $(OBJECTS)
 
 %.o: %.c
 	$(CC) $(CFLAGS) -c $< -o $@
+
+debug: CFLAGS += -g -O0
+debug: clean $(TARGET)
 
 clean:
 	rm -f $(OBJECTS) $(TARGET)

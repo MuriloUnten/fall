@@ -242,8 +242,43 @@ Image build_energy_map_vertical(Image magnitudes) {
     return output;
 }
 
+int* build_seam(Image img) {
+    int *seam = (int*)malloc(img.height * sizeof(int));
+    unsigned char *pixels = (unsigned char *)img.data;
+
+    int y = img.height - 1;
+    seam[y] = 0;
+    for (int x = 0; x < img.width; ++x) {
+        seam[y] = MIN(seam[0], pixels[(img.height - 1) * img.width + x]);
+    }
+
+    for (y = img.height - 2; y >= 0; --y) {
+        seam[y] = seam[y + 1];
+        for (int dx = -1; dx <= 1; ++dx) {
+            int x = seam[y+1] + dx;
+            if (x > 0 && x < img.width && pixels[y*img.width + x] < pixels[y*img.width + seam[y]]) {
+                seam[y] = x;
+            }
+        }
+    }
+
+    return seam;
+}
+
+void img_remove_column_at_row(Image img, int row, int column) {
+    uint32_t *pixels = (uint32_t *)img.data;
+    uint32_t *pixel_row = pixels + (row * img.width);
+    memmove(pixel_row + column, pixel_row + column + 1, (img.width - column - 1)*sizeof(uint32_t));
+}
+
 Image seam_carve_vertical(Image img) {
     Image magnitudes = image_gradient_magnitude(img);
+    Image energy_map = build_energy_map_vertical(magnitudes);
+    int   *seam      = build_seam(energy_map);
+
+    for (int i = 0; i < img.height; ++i) {
+        img_remove_column_at_row(img, i, seam[i]);
+    }
 
     return img;
 }
@@ -287,6 +322,19 @@ void handle_energy_map_button(Clay_ElementId elementId, Clay_PointerData pointer
     img_texture = LoadTextureFromImage(energy_map);
 }
 
+void handle_seam_carve_vertical(Clay_ElementId elementId, Clay_PointerData pointerData, void *userData) {
+    if (pointerData.state != CLAY_POINTER_DATA_PRESSED_THIS_FRAME) return;
+    if (img.data == NULL) return;
+
+    int carve_count = 10;
+    for (int i = 0; i < carve_count; ++i) {
+        img = seam_carve_vertical(img);
+    }
+
+    UnloadTexture(img_texture);
+    img_texture = LoadTextureFromImage(img);
+}
+
 void handle_open_image_button(Clay_ElementId elementId, Clay_PointerData pointerData, void *userData) {
     if (pointerData.state != CLAY_POINTER_DATA_PRESSED_THIS_FRAME) return;
 	char const *acceptable_image_file_extensions[4] = {"*.jpg", "*.jpeg", "*.png", "*.bmp"};
@@ -298,6 +346,8 @@ void handle_open_image_button(Clay_ElementId elementId, Clay_PointerData pointer
     }
     printf("%s\n", filepath);
     img = LoadImage(filepath);
+    ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+
     img_texture = LoadTextureFromImage(img);
 }
 
@@ -367,6 +417,7 @@ int main(void) {
                     basic_button(CLAY_ID("BlurButton"), CLAY_STRING("Blur Image"), handle_blur_button);
                     basic_button(CLAY_ID("MagnitudesButton"), CLAY_STRING("View Magnitudes"), handle_magnitudes_button);
                     basic_button(CLAY_ID("EnergyMapButton"), CLAY_STRING("View Energy Map"), handle_energy_map_button);
+                    basic_button(CLAY_ID("SeamCarveVerticalButton"), CLAY_STRING("Carve Vertical Seam"), handle_seam_carve_vertical);
                 }
             }
             CLAY(CLAY_ID("ImageSlot"), {
