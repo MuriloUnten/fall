@@ -30,6 +30,17 @@ const uint32_t FONT_ID_BODY_16 = 1;
 #define COLOR_BASIC_BUTTON         (Clay_Color) {  70,  70,  70, 255 }
 #define COLOR_BASIC_BUTTON_HOVERED (Clay_Color) { 100, 100, 100, 255 }
 
+Image img = {0};
+Image drawing_img = {0};
+Image magnitudes = {0};
+Texture2D img_texture = {0};
+
+void update_rendered_image(Image base_image) {
+    drawing_img = ImageCopy(base_image);
+    UnloadTexture(img_texture);
+    img_texture = LoadTextureFromImage(drawing_img);
+}
+
 /**
  * This assumes output.data is already allocated,
  * and that float is the same number of elements of output.data
@@ -276,16 +287,15 @@ Image seam_carve_vertical(Image img) {
     Image energy_map = build_energy_map_vertical(magnitudes);
     int   *seam      = build_seam(energy_map);
 
-    for (int i = 0; i < img.height; ++i) {
-        img_remove_column_at_row(img, i, seam[i]);
+    for (int y = 0; y < img.height; ++y) {
+        img_remove_column_at_row(img, y, seam[y]);
     }
+
+    Rectangle crop = { .x = 0, .y = 0, .width = img.width -1, .height = img.height };
+    ImageCrop(&img, crop);
 
     return img;
 }
-
-Image img = {0};
-Image magnitudes = {0};
-Texture2D img_texture = {0};
 
 void HandleClayErrors(Clay_ErrorData errorData) {
     printf("%s", errorData.errorText.chars);
@@ -298,8 +308,8 @@ void handle_blur_button(Clay_ElementId elementId, Clay_PointerData pointerData, 
     if (img.data == NULL) return;
 
     ImageBlurGaussian(&img, 4);
-    UnloadTexture(img_texture);
-    img_texture = LoadTextureFromImage(magnitudes);
+
+    update_rendered_image(magnitudes);
 }
 
 void handle_magnitudes_button(Clay_ElementId elementId, Clay_PointerData pointerData, void *userData) {
@@ -307,8 +317,8 @@ void handle_magnitudes_button(Clay_ElementId elementId, Clay_PointerData pointer
     if (img.data == NULL) return;
 
     magnitudes = image_gradient_magnitude(img);
-    UnloadTexture(img_texture);
-    img_texture = LoadTextureFromImage(magnitudes);
+
+    update_rendered_image(magnitudes);
 }
 
 void handle_energy_map_button(Clay_ElementId elementId, Clay_PointerData pointerData, void *userData) {
@@ -318,8 +328,7 @@ void handle_energy_map_button(Clay_ElementId elementId, Clay_PointerData pointer
     magnitudes = image_gradient_magnitude(img);
     Image energy_map = build_energy_map_vertical(magnitudes);
 
-    UnloadTexture(img_texture);
-    img_texture = LoadTextureFromImage(energy_map);
+    update_rendered_image(energy_map);
 }
 
 void handle_seam_carve_vertical(Clay_ElementId elementId, Clay_PointerData pointerData, void *userData) {
@@ -331,8 +340,16 @@ void handle_seam_carve_vertical(Clay_ElementId elementId, Clay_PointerData point
         img = seam_carve_vertical(img);
     }
 
+    Rectangle rect = { .x = 0, .y = 0, .width = img.width -1, .height = img.height -1 };
+    ImageDraw(&drawing_img, img, rect, rect, WHITE);
+
+    uint32_t *drawing_pixels = (uint32_t *) drawing_img.data;
+    for (int y = 0; y < img.height; ++y) {
+        memset(drawing_pixels + y*drawing_img.width + img.width, 0xFF0000FF, (drawing_img.width - img.width) * sizeof(uint32_t));
+    }
+
     UnloadTexture(img_texture);
-    img_texture = LoadTextureFromImage(img);
+    img_texture = LoadTextureFromImage(drawing_img);
 }
 
 void handle_open_image_button(Clay_ElementId elementId, Clay_PointerData pointerData, void *userData) {
@@ -348,7 +365,7 @@ void handle_open_image_button(Clay_ElementId elementId, Clay_PointerData pointer
     img = LoadImage(filepath);
     ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
 
-    img_texture = LoadTextureFromImage(img);
+    update_rendered_image(img);
 }
 
 void basic_button(Clay_ElementId id, Clay_String text, ButtonCallback callback) {
